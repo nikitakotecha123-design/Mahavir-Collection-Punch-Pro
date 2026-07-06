@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Timekeep — Shop Attendance</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap');
+
+:root{
+  --paper:#EDE6D6;
+  --card:#FBF7ED;
+  --ink:#262019;
+  --ink-soft:#867A66;
+  --brass:#A67C2E;
+  --brass-dark:#7C5A1F;
+  --green:#3F6B4A;
+  --green-bg:#E4ECE4;
+  --red:#8B3A3A;
+  --red-bg:#F2E4E1;
+  --line:#D8CEB8;
+  --shadow: 0 2px 10px rgba(38,32,25,0.10);
+}
+
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:'Inter',sans-serif;
+  min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+
+.app{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:24px;}
+
+/* header */
+.header{
+  background:var(--ink);
+  color:var(--paper);
+  padding:20px 20px 0 20px;
+  position:sticky;
+  top:0;
+  z-index:10;
+}
+.header-top{display:flex;justify-content:space-between;align-items:flex-start;}
+.brand{font-family:'Roboto Slab',serif;font-weight:700;font-size:22px;letter-spacing:0.5px;}
+.brand .sub{display:block;font-family:'Inter',sans-serif;font-weight:400;font-size:12px;color:#C9BFA9;letter-spacing:1px;text-transform:uppercase;margin-top:2px;}
+.clock{text-align:right;}
+.clock-time{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:20px;color:var(--brass);}
+.clock-date{font-size:11px;color:#C9BFA9;margin-top:2px;}
+
+.shop-hours{
+  font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--brass);
+  padding:8px 0 14px 0;letter-spacing:0.3px;
+}
+.shop-hours .closed-tag{color:#D9A0A0;font-family:'Inter',sans-serif;font-weight:600;margin-left:8px;text-transform:uppercase;letter-spacing:0.5px;}
+
+.tabs{display:flex;margin-top:18px;border-bottom:1px solid #443B2E;}
+.tab{
+  flex:1;background:none;border:none;color:#C9BFA9;
+  font-family:'Inter',sans-serif;font-weight:600;font-size:13px;
+  padding:12px 4px;cursor:pointer;letter-spacing:0.3px;
+  border-bottom:2px solid transparent;transition:color .15s,border-color .15s;
+}
+.tab:focus-visible{outline:2px solid var(--brass);outline-offset:-2px;}
+.tab.active{color:var(--paper);border-bottom-color:var(--brass);}
+
+.view{display:none;padding:20px 16px 8px 16px;}
+.view.active{display:block;}
+
+/* punch tickets */
+.ticket{
+  background:var(--card);
+  border-radius:10px;
+  box-shadow:var(--shadow);
+  margin-bottom:16px;
+  position:relative;
+  overflow:hidden;
+}
+.ticket-main{padding:16px 16px 12px 16px;}
+.ticket-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+.ticket-name{font-family:'Roboto Slab',serif;font-weight:700;font-size:18px;}
+.ticket-status{font-size:12px;color:var(--ink-soft);margin-top:3px;}
+.status-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px;}
+.dot-in{background:var(--green);}
+.dot-out{background:var(--ink-soft);}
+.sessions{margin-top:10px;display:flex;flex-direction:column;gap:4px;}
+.session-row{
+  font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--ink-soft);
+  display:flex;gap:8px;align-items:center;
+  animation:rowIn .3s ease-out;
+}
+@keyframes rowIn{from{opacity:0;transform:translateY(-4px);}to{opacity:1;transform:translateY(0);}}
+.session-row .in{color:var(--green);}
+.session-row .out{color:var(--red);}
+
+.perforation{
+  height:14px;
+  background-image:radial-gradient(circle, var(--paper) 4px, transparent 4.5px);
+  background-size:16px 14px;
+  background-repeat:repeat-x;
+  background-position:center;
+}
+
+.ticket-actions{padding:12px 16px 16px 16px;}
+.btn-punch{
+  width:100%;padding:14px;border:none;border-radius:8px;
+  font-family:'Inter',sans-serif;font-weight:700;font-size:14px;letter-spacing:0.4px;
+  cursor:pointer;color:#fff;background:var(--brass);
+  transition:transform .08s ease, background .15s;
+  text-transform:uppercase;
+}
+.btn-punch:active{transform:scale(0.97);}
+.btn-punch.out{background:var(--ink);}
+.btn-punch:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+
+.stamp{
+  position:absolute;top:10px;right:14px;
+  font-family:'Roboto Slab',serif;font-weight:700;font-size:13px;
+  border:2px solid; border-radius:4px; padding:3px 8px;
+  transform:rotate(-8deg);
+  text-transform:uppercase;letter-spacing:1px;
+  animation:stampIn .45s cubic-bezier(.2,1.4,.4,1) forwards;
+  pointer-events:none;
+}
+.stamp.in{color:var(--green);border-color:var(--green);}
+.stamp.out{color:var(--red);border-color:var(--red);}
+@keyframes stampIn{
+  0%{opacity:0;transform:scale(2.2) rotate(-8deg);}
+  60%{opacity:1;}
+  100%{opacity:0;transform:scale(1) rotate(-8deg);}
+}
+@media (prefers-reduced-motion: reduce){
+  .stamp,.session-row{animation:none;}
+}
+
+.empty-state{
+  text-align:center;padding:40px 20px;color:var(--ink-soft);
+}
+.empty-state a{color:var(--brass-dark);font-weight:600;cursor:pointer;text-decoration:underline;}
+
+/* reports */
+.section-label{font-family:'Roboto Slab',serif;font-weight:700;font-size:15px;margin:4px 0 12px 0;}
+.range-row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;}
+.range-btn{
+  background:var(--card);border:1px solid var(--line);color:var(--ink);
+  border-radius:20px;padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;
+}
+.range-btn.active{background:var(--ink);color:var(--paper);border-color:var(--ink);}
+.report-table{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px;overflow:hidden;box-shadow:var(--shadow);}
+.report-table th{
+  text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:0.5px;
+  color:var(--ink-soft);padding:10px 12px;border-bottom:1px solid var(--line);
+}
+.report-table td{padding:10px 12px;font-size:13px;border-bottom:1px solid var(--line);}
+.report-table tr:last-child td{border-bottom:none;}
+.late-tag{color:var(--red);font-weight:600;}
+.report-table td.num, .report-table th.num{text-align:right;font-family:'JetBrains Mono',monospace;}
+
+/* roster */
+.roster-item{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  background:var(--card);border-radius:8px;padding:12px 14px;margin-bottom:8px;box-shadow:var(--shadow);
+}
+.roster-item-name{font-weight:600;font-size:14px;}
+.roster-item.inactive .roster-item-name{color:var(--ink-soft);text-decoration:line-through;}
+.roster-actions{display:flex;flex-wrap:wrap;gap:6px;}
+.roster-actions button{
+  background:none;border:1px solid var(--line);border-radius:6px;padding:5px 9px;
+  font-size:11px;font-weight:600;cursor:pointer;color:var(--ink);
+}
+.roster-actions button.danger{color:var(--red);border-color:var(--red);}
+
+.add-form{display:flex;gap:8px;margin-bottom:20px;}
+.add-form input{
+  flex:1;padding:12px;border:1px solid var(--line);border-radius:8px;font-size:14px;font-family:'Inter',sans-serif;background:var(--card);color:var(--ink);
+}
+.add-form input:focus-visible{outline:2px solid var(--brass);}
+.add-form button{
+  background:var(--brass);color:#fff;border:none;border-radius:8px;padding:0 18px;font-weight:700;cursor:pointer;
+}
+
+.settings-box{background:var(--card);border-radius:10px;padding:16px;margin-top:24px;box-shadow:var(--shadow);}
+.settings-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);gap:12px;}
+.settings-row:last-child{border-bottom:none;}
+.settings-row label{font-size:13px;font-weight:600;}
+.settings-row input{
+  border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:13px;font-family:'Inter',sans-serif;
+  background:var(--paper);color:var(--ink);width:130px;text-align:right;
+}
+.settings-row input:focus-visible{outline:2px solid var(--brass);}
+
+.holiday-item{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  background:var(--paper);border-radius:8px;padding:10px 14px;margin-bottom:8px;font-size:13px;
+}
+.holiday-item .holiday-date{font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--brass-dark);margin-right:8px;}
+.holiday-item button{background:none;border:1px solid var(--red);color:var(--red);border-radius:6px;padding:5px 10px;font-size:11px;font-weight:600;cursor:pointer;flex-shrink:0;}
+
+.late-flag{color:var(--red);font-weight:700;margin-left:6px;}
+
+.export-row{display:flex;gap:8px;margin-bottom:16px;}
+.export-btn{
+  flex:1;background:var(--ink);color:var(--paper);border:none;border-radius:20px;
+  padding:9px 14px;font-size:12px;font-weight:700;cursor:pointer;letter-spacing:0.3px;
+}
+.export-btn:disabled{opacity:0.5;cursor:default;}
+
+#print-header{display:none;}
+
+@media print{
+  body *{visibility:hidden;}
+  #view-reports, #view-reports *{visibility:visible;}
+  #view-reports{position:absolute;left:0;top:0;width:100%;padding:0;background:#fff;}
+  .range-row, .export-row{display:none !important;}
+  #print-header{
+    display:block !important;
+    font-family:'Roboto Slab',serif;font-weight:700;font-size:18px;color:#000;
+    margin-bottom:10px;
+  }
+  #print-header .sub{font-family:'Inter',sans-serif;font-weight:400;font-size:12px;color:#555;margin-top:4px;}
+  .report-table{box-shadow:none;}
+}
+
+.loading{text-align:center;padding:40px;color:var(--ink-soft);font-size:13px;}
+
+.thumb{width:22px;height:22px;border-radius:50%;object-fit:cover;cursor:pointer;border:1px solid var(--line);vertical-align:middle;}
+
+.cam-modal{position:fixed;inset:0;background:rgba(38,32,25,0.92);display:none;align-items:center;justify-content:center;z-index:50;padding:20px;}
+.cam-modal.open{display:flex;}
+.cam-box{background:var(--card);border-radius:14px;padding:22px;width:100%;max-width:340px;text-align:center;}
+.cam-title{font-family:'Roboto Slab',serif;font-weight:700;font-size:16px;margin-bottom:14px;}
+#cam-video{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:50%;background:#000;transform:scaleX(-1);}
+.cam-actions{display:flex;gap:10px;margin-top:16px;}
+.cam-actions button{flex:1;padding:13px;border-radius:8px;border:none;font-weight:700;cursor:pointer;font-size:13px;}
+#cam-cancel{background:var(--paper);color:var(--ink);border:1px solid var(--line);}
+#cam-capture{background:var(--brass);color:#fff;}
+.cam-error{margin-top:14px;font-size:12px;color:var(--red);line-height:1.5;}
+.cam-error button{margin-top:8px;background:none;border:1px solid var(--line);border-radius:6px;padding:7px 12px;font-size:12px;cursor:pointer;color:var(--ink);}
+
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,0.9);display:none;align-items:center;justify-content:center;z-index:60;}
+.lightbox.open{display:flex;}
+.lightbox img{max-width:88%;max-height:78%;border-radius:8px;}
+.lightbox button{position:absolute;top:20px;right:20px;background:none;border:none;color:#fff;font-size:26px;cursor:pointer;}
+
+.avatar-img{border-radius:50%;object-fit:cover;flex-shrink:0;}
+.avatar-fallback{border-radius:50%;background:var(--brass);color:#fff;display:flex;align-items:center;justify-content:center;font-family:'Roboto Slab',serif;font-weight:700;flex-shrink:0;}
+
+.compare-row{display:flex;gap:12px;margin:14px 0;}
+.compare-col{flex:1;}
+.compare-label{font-size:10px;color:var(--ink-soft);margin-bottom:5px;text-transform:uppercase;letter-spacing:0.6px;}
+.compare-img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#0002;}
+.compare-hint{font-size:12px;color:var(--ink-soft);margin-top:2px;}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="header-top">
+      <div class="brand" id="brand-name">Timekeep<span class="sub" id="brand-sub">Mahavir Collection</span></div>
+      <div class="clock">
+        <div class="clock-time" id="clock-time">--:--</div>
+        <div class="clock-date" id="clock-date">-</div>
+      </div>
+    </div>
+    <div class="tabs">
+      <button class="tab active" id="tab-punch" data-view="punch">Punch</button>
+      <button class="tab" id="tab-reports" data-view="reports">Reports</button>
+      <button class="tab" id="tab-roster" data-view="roster">Roster</button>
+    </div>
+    <div class="shop-hours" id="shop-hours"></div>
+  </div>
+
+  <div class="view active" id="view-punch">
+    <div id="punch-list" class="loading">Loading roster…</div>
+  </div>
+
+  <div class="view" id="view-reports">
+    <div class="section-label">Range</div>
+    <div class="range-row" id="range-row">
+      <button class="range-btn" data-range="today">Today</button>
+      <button class="range-btn active" data-range="7">Last 7 days</button>
+      <button class="range-btn" data-range="30">Last 30 days</button>
+      <button class="range-btn" data-range="month">This month</button>
+    </div>
+    <div id="print-header"></div>
+    <div class="export-row">
+      <button class="export-btn" id="export-excel-btn">⬇ Excel</button>
+      <button class="export-btn" id="export-pdf-btn">🖶 PDF</button>
+    </div>
+    <div id="report-container" class="loading">Loading…</div>
+  </div>
+
+  <div class="view" id="view-roster">
+    <div class="section-label">Employees</div>
+    <div class="add-form">
+      <input type="text" id="new-emp-name" placeholder="Employee name" maxlength="40">
+      <button id="add-emp-btn">Add</button>
+    </div>
+    <div id="roster-list" class="loading">Loading…</div>
+
+    <div class="settings-box">
+      <div class="section-label" style="margin-bottom:8px;">Shop settings</div>
+      <div class="settings-row">
+        <label for="set-shopname">Shop name</label>
+        <input type="text" id="set-shopname" maxlength="30" style="text-align:left;width:160px;">
+      </div>
+      <div class="settings-row">
+        <label for="set-shiftstart">Shop opens</label>
+        <input type="time" id="set-shiftstart">
+      </div>
+      <div class="settings-row">
+        <label for="set-closetime">Shop closes</label>
+        <input type="time" id="set-closetime">
+      </div>
+      <div class="settings-row">
+        <label for="set-peak">Peak season (open Sundays)</label>
+        <input type="checkbox" id="set-peak" style="width:20px;height:20px;">
+      </div>
+      <div class="settings-row">
+        <label for="set-grace">Late grace (min)</label>
+        <input type="number" id="set-grace" min="0" max="120" step="1">
+      </div>
+    </div>
+
+    <div class="settings-box">
+      <div class="section-label" style="margin-bottom:8px;">Holidays &amp; emergency closures</div>
+      <div class="add-form" style="margin-bottom:12px;">
+        <input type="date" id="holiday-date" style="flex:0 0 145px;">
+        <input type="text" id="holiday-reason" placeholder="Reason (e.g. Wedding)" maxlength="40">
+        <button id="add-holiday-btn">Add</button>
+      </div>
+      <div id="holiday-list"></div>
+    </div>
+  </div>
+</div>
+
+<div class="cam-modal" id="cam-modal">
+  <div class="cam-box">
+    <div class="cam-title" id="cam-title">Punch photo</div>
+    <video id="cam-video" autoplay playsinline muted></video>
+    <canvas id="cam-canvas" style="display:none;"></canvas>
+    <div class="cam-actions">
+      <button id="cam-cancel">Cancel</button>
+      <button id="cam-capture">Capture</button>
+    </div>
+    <div class="cam-error" id="cam-error" style="display:none;"></div>
+  </div>
+</div>
+
+<div class="lightbox" id="lightbox">
+  <img id="lightbox-img" src="">
+  <button id="lightbox-close">✕</button>
+</div>
+
+<div class="cam-modal" id="compare-modal">
+  <div class="cam-box">
+    <div class="cam-title">Confirm it's the same person</div>
+    <div class="compare-row">
+      <div class="compare-col">
+        <div class="compare-label">Profile photo</div>
+        <img id="compare-master" class="compare-img">
+      </div>
+      <div class="compare-col">
+        <div class="compare-label">Just captured</div>
+        <img id="compare-live" class="compare-img">
+      </div>
+    </div>
+    <div class="compare-hint">Do these match? This isn't automatic — take a look before confirming.</div>
+    <div class="cam-actions">
+      <button id="compare-retake">Retake</button>
+      <button id="compare-confirm">Yes, punch</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const S = window.storage;
+
+async function loadJSON(key, shared, fallback){
+  try{
+    const r = await S.get(key, shared);
+    return r ? JSON.parse(r.value) : fallback;
+  }catch(e){
+    return fallback;
+  }
+}
+async function saveJSON(key, shared, value){
+  try{
+    await S.set(key, JSON.stringify(value), shared);
+  }catch(e){
+    console.error('Storage save failed', key, e);
+  }
+}
+
+let roster = [];        // [{id,name,active}]
+let settings = {shopName:'Mahavir Collection', shiftStart:'11:00', closeTime:'23:00', peakSeason:false, grace:10};
+let holidays = [];      // [{date:'YYYY-MM-DD', reason}]
+let todayKey = '';
+let todayRecord = {};   // { empId: [{in,out}] }
+let lastReportRows = [];
+let lastRangeLabel = '';
+
+function pad(n){return n.toString().padStart(2,'0');}
+function dateKey(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;}
+function fmtTime(ts){
+  const d = new Date(ts);
+  let h = d.getHours(); const m = d.getMinutes();
+  const ap = h>=12?'PM':'AM'; h = h%12; if(h===0) h=12;
+  return `${h}:${pad(m)} ${ap}`;
+}
+function fmtDur(ms){
+  const totalMin = Math.round(ms/60000);
+  const h = Math.floor(totalMin/60), m = totalMin%60;
+  return `${h}h ${pad(m)}m`;
+}
+function initials(name){
+  return name.trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
+}
+function fmt12(hhmm){
+  const [h,m] = (hhmm||'0:0').split(':').map(Number);
+  const ap = h>=12?'PM':'AM';
+  let hh = h%12; if(hh===0) hh=12;
+  return `${hh}:${pad(m)} ${ap}`;
+}
+function isTodayClosed(){
+  const isSunday = new Date().getDay() === 0;
+  const holidayToday = holidays.find(h=>h.date===dateKey(new Date()));
+  return !!holidayToday || (isSunday && !settings.peakSeason);
+}
+function isLateTimestamp(ts){
+  const [h,m] = settings.shiftStart.split(':').map(Number);
+  const shiftTs = new Date(ts).setHours(h,m,0,0);
+  return ts > shiftTs + (settings.grace||0)*60000;
+}
+function speakLateAlertHindi(name){
+  try{
+    if(!('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(`ध्यान दीजिए, ${name} आज देर से आए हैं।`);
+    utter.lang = 'hi-IN';
+    utter.rate = 0.95;
+    speechSynthesis.speak(utter);
+  }catch(e){ console.error('Speech alert failed', e); }
+}
+function avatarHtml(emp, size){
+  if(emp.photo){
+    return `<img class="avatar-img" src="${emp.photo}" style="width:${size}px;height:${size}px;">`;
+  }
+  return `<div class="avatar-fallback" style="width:${size}px;height:${size}px;font-size:${Math.round(size*0.38)}px;">${initials(emp.name)}</div>`;
+}
+
+function updateClock(){
+  const now = new Date();
+  document.getElementById('clock-time').textContent = fmtTime(now.getTime());
+  document.getElementById('clock-date').textContent = now.toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric'});
+}
+setInterval(updateClock, 1000*30);
+updateClock();
+
+// ---- Tabs ----
+document.querySelectorAll('.tab').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('view-'+btn.dataset.view).classList.add('active');
+    if(btn.dataset.view==='reports') renderReports();
+  });
+});
+
+// ---- Init ----
+async function init(){
+  todayKey = dateKey(new Date());
+  const [r, s, t, h] = await Promise.all([
+    loadJSON('roster', true, []),
+    loadJSON('settings', true, null),
+    loadJSON('day:'+todayKey, true, {}),
+    loadJSON('holidays', true, [])
+  ]);
+  roster = r;
+  if(s) settings = Object.assign(settings, s);
+  todayRecord = t;
+  holidays = h;
+
+  document.getElementById('brand-sub').textContent = settings.shopName;
+  document.getElementById('set-shopname').value = settings.shopName;
+  document.getElementById('set-shiftstart').value = settings.shiftStart;
+  document.getElementById('set-closetime').value = settings.closeTime;
+  document.getElementById('set-peak').checked = !!settings.peakSeason;
+  document.getElementById('set-grace').value = settings.grace;
+  renderShopHours();
+
+  renderPunch();
+  renderRoster();
+  renderHolidays();
+}
+
+function renderShopHours(){
+  const el = document.getElementById('shop-hours');
+  const days = settings.peakSeason ? 'Mon–Sun' : 'Mon–Sat';
+  const todayStr = dateKey(new Date());
+  const holidayToday = holidays.find(h=>h.date===todayStr);
+  const isSunday = new Date().getDay() === 0;
+  const weeklyClosedToday = isSunday && !settings.peakSeason;
+  let tag = '';
+  if(holidayToday){
+    tag = `<span class="closed-tag">Closed today — ${escapeHtml(holidayToday.reason)}</span>`;
+  } else if(weeklyClosedToday){
+    tag = `<span class="closed-tag">Closed today</span>`;
+  }
+  el.innerHTML = `${fmt12(settings.shiftStart)} – ${fmt12(settings.closeTime)} · ${days}${tag}`;
+}
+
+// ---- Punch view ----
+function renderPunch(){
+  const list = document.getElementById('punch-list');
+  const active = roster.filter(e=>e.active!==false);
+  if(active.length===0){
+    list.className='empty-state';
+    list.innerHTML = `No employees yet.<br><a id="go-roster-link">Add your first employee</a>`;
+    document.getElementById('go-roster-link').addEventListener('click', ()=>{
+      document.getElementById('tab-roster').click();
+    });
+    return;
+  }
+  list.className='';
+  list.innerHTML = '';
+  active.forEach(emp=>{
+    const sessions = todayRecord[emp.id] || [];
+    const checkedIn = sessions.length>0 && sessions[sessions.length-1].out == null;
+
+    const ticket = document.createElement('div');
+    ticket.className = 'ticket';
+    ticket.innerHTML = `
+      <div class="ticket-main">
+        <div class="ticket-top">
+          <div style="display:flex;gap:10px;align-items:center;">
+            ${avatarHtml(emp,42)}
+            <div>
+              <div class="ticket-name">${escapeHtml(emp.name)}</div>
+              <div class="ticket-status">
+                <span class="status-dot ${checkedIn?'dot-in':'dot-out'}"></span>
+                ${checkedIn ? 'On shift' : (sessions.length ? 'Off shift' : 'Not clocked in today')}
+                ${sessions.length && isLateTimestamp(sessions[0].in) && !isTodayClosed() ? '<span class="late-flag">Late arrival</span>' : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="sessions">
+          ${sessions.map(s=>`<div class="session-row">${s.inPhoto?`<img class="thumb" src="${s.inPhoto}" data-full="${s.inPhoto}">`:''}<span class="in">IN ${fmtTime(s.in)}</span>${s.out?`<span>—</span>${s.outPhoto?`<img class="thumb" src="${s.outPhoto}" data-full="${s.outPhoto}">`:''}<span class="out">OUT ${fmtTime(s.out)}</span>`:''}</div>`).join('')}
+        </div>
+      </div>
+      <div class="perforation"></div>
+      <div class="ticket-actions">
+        <button class="btn-punch ${checkedIn?'out':''}" data-id="${emp.id}">
+          ${checkedIn ? 'Punch Out' : 'Punch In'}
+        </button>
+      </div>
+    `;
+    list.appendChild(ticket);
+  });
+
+  list.querySelectorAll('.btn-punch').forEach(btn=>{
+    btn.addEventListener('click', ()=>handlePunch(btn.dataset.id, btn.closest('.ticket')));
+  });
+  list.querySelectorAll('.thumb').forEach(img=>{
+    img.addEventListener('click', ()=>openLightbox(img.dataset.full));
+  });
+}
+
+function handlePunch(empId, ticketEl){
+  const sessions = todayRecord[empId] || [];
+  const kind = (sessions.length>0 && sessions[sessions.length-1].out == null) ? 'out' : 'in';
+  openCamera({mode:'punch', empId, kind, ticketEl});
+}
+
+async function finalizePunch(empId, kind, ticketEl, photo){
+  const now = Date.now();
+  const sessions = todayRecord[empId] || [];
+  if(kind === 'out' && sessions.length>0 && sessions[sessions.length-1].out == null){
+    sessions[sessions.length-1].out = now;
+    sessions[sessions.length-1].outPhoto = photo;
+  } else {
+    sessions.push({in: now, out: null, inPhoto: photo});
+    if(sessions.length === 1 && !isTodayClosed() && isLateTimestamp(now)){
+      const emp = roster.find(e=>e.id===empId);
+      if(emp) speakLateAlertHindi(emp.name);
+    }
+  }
+  todayRecord[empId] = sessions;
+  await saveJSON('day:'+todayKey, true, todayRecord);
+
+  const stamp = document.createElement('div');
+  stamp.className = 'stamp ' + kind;
+  stamp.textContent = kind === 'in' ? 'In' : 'Out';
+  stamp.addEventListener('animationend', ()=>stamp.remove());
+  if(ticketEl) ticketEl.appendChild(stamp);
+
+  renderPunch();
+}
+
+// ---- Camera capture ----
+let pendingPunch = null;
+let currentStream = null;
+
+function openCamera(opts){
+  pendingPunch = opts; // {mode: 'punch'|'profile', empId, kind, ticketEl}
+  document.getElementById('cam-title').textContent =
+    opts.mode === 'profile' ? 'Take a profile photo'
+    : (opts.kind==='in' ? 'Punch In — take a photo' : 'Punch Out — take a photo');
+  document.getElementById('cam-error').style.display = 'none';
+  document.getElementById('cam-error').innerHTML = '';
+  document.getElementById('cam-capture').style.display = '';
+  document.getElementById('cam-modal').classList.add('open');
+
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}, audio:false})
+    .then(stream=>{
+      currentStream = stream;
+      document.getElementById('cam-video').srcObject = stream;
+    })
+    .catch(()=>{
+      document.getElementById('cam-capture').style.display = 'none';
+      const err = document.getElementById('cam-error');
+      err.style.display = 'block';
+      if(opts.mode === 'profile'){
+        err.innerHTML = "Camera not available or permission was denied.";
+      } else {
+        err.innerHTML = "Camera not available or permission was denied.<br><button id='skip-photo-btn'>Punch without a photo</button>";
+        document.getElementById('skip-photo-btn').addEventListener('click', ()=>{
+          finalizePunch(pendingPunch.empId, pendingPunch.kind, pendingPunch.ticketEl, null);
+          closeCamera();
+        });
+      }
+    });
+}
+
+function closeCamera(){
+  if(currentStream){ currentStream.getTracks().forEach(t=>t.stop()); currentStream = null; }
+  document.getElementById('cam-video').srcObject = null;
+  document.getElementById('cam-modal').classList.remove('open');
+}
+
+document.getElementById('cam-cancel').addEventListener('click', closeCamera);
+
+document.getElementById('cam-capture').addEventListener('click', ()=>{
+  const video = document.getElementById('cam-video');
+  const canvas = document.getElementById('cam-canvas');
+  const size = 240;
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const vw = video.videoWidth || size, vh = video.videoHeight || size;
+  const s = Math.min(vw, vh);
+  ctx.translate(size, 0); ctx.scale(-1, 1); // mirror to match preview
+  ctx.drawImage(video, (vw-s)/2, (vh-s)/2, s, s, 0, 0, size, size);
+  const photo = canvas.toDataURL('image/jpeg', 0.6);
+  const p = pendingPunch;
+  closeCamera();
+
+  if(p.mode === 'profile'){
+    const emp = roster.find(e=>e.id===p.empId);
+    if(emp){ emp.photo = photo; saveJSON('roster', true, roster); }
+    renderRoster();
+    renderPunch();
+    return;
+  }
+
+  const emp = roster.find(e=>e.id===p.empId);
+  if(emp && emp.photo){
+    showCompare(emp.photo, photo, ()=>finalizePunch(p.empId, p.kind, p.ticketEl, photo));
+  } else {
+    finalizePunch(p.empId, p.kind, p.ticketEl, photo);
+  }
+});
+
+let pendingCompareConfirm = null;
+function showCompare(masterSrc, liveSrc, onConfirm){
+  document.getElementById('compare-master').src = masterSrc;
+  document.getElementById('compare-live').src = liveSrc;
+  pendingCompareConfirm = onConfirm;
+  document.getElementById('compare-modal').classList.add('open');
+}
+document.getElementById('compare-confirm').addEventListener('click', ()=>{
+  document.getElementById('compare-modal').classList.remove('open');
+  if(pendingCompareConfirm) pendingCompareConfirm();
+  pendingCompareConfirm = null;
+});
+document.getElementById('compare-retake').addEventListener('click', ()=>{
+  document.getElementById('compare-modal').classList.remove('open');
+  pendingCompareConfirm = null;
+  if(pendingPunch) openCamera(pendingPunch);
+});
+
+function openLightbox(src){
+  document.getElementById('lightbox-img').src = src;
+  document.getElementById('lightbox').classList.add('open');
+}
+document.getElementById('lightbox-close').addEventListener('click', ()=>{
+  document.getElementById('lightbox').classList.remove('open');
+});
+document.getElementById('lightbox').addEventListener('click', e=>{
+  if(e.target.id==='lightbox') document.getElementById('lightbox').classList.remove('open');
+});
+
+function escapeHtml(str){
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+// ---- Roster view ----
+document.getElementById('add-emp-btn').addEventListener('click', addEmployee);
+document.getElementById('new-emp-name').addEventListener('keydown', e=>{
+  if(e.key==='Enter') addEmployee();
+});
+async function addEmployee(){
+  const input = document.getElementById('new-emp-name');
+  const name = input.value.trim();
+  if(!name) return;
+  roster.push({id:'emp_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), name, active:true});
+  input.value='';
+  await saveJSON('roster', true, roster);
+  renderRoster();
+  renderPunch();
+}
+
+function renderRoster(){
+  const list = document.getElementById('roster-list');
+  if(roster.length===0){
+    list.className='empty-state';
+    list.innerHTML = 'No employees added yet.';
+    return;
+  }
+  list.className='';
+  list.innerHTML='';
+  roster.forEach(emp=>{
+    const row = document.createElement('div');
+    row.className = 'roster-item' + (emp.active===false?' inactive':'');
+    row.innerHTML = `
+      <div style="display:flex;gap:10px;align-items:center;">
+        ${avatarHtml(emp,38)}
+        <div class="roster-item-name">${escapeHtml(emp.name)}</div>
+      </div>
+      <div class="roster-actions">
+        <button data-action="photo" data-id="${emp.id}">${emp.photo?'Update photo':'Set photo'}</button>
+        <button data-action="toggle" data-id="${emp.id}">${emp.active===false?'Reactivate':'Deactivate'}</button>
+        <button data-action="delete" data-id="${emp.id}" class="danger">Delete</button>
+      </div>
+    `;
+    list.appendChild(row);
+  });
+  list.querySelectorAll('button[data-action="photo"]').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      openCamera({mode:'profile', empId: b.dataset.id});
+    });
+  });
+  list.querySelectorAll('button[data-action="toggle"]').forEach(b=>{
+    b.addEventListener('click', async ()=>{
+      const emp = roster.find(e=>e.id===b.dataset.id);
+      emp.active = emp.active===false ? true : false;
+      await saveJSON('roster', true, roster);
+      renderRoster(); renderPunch();
+    });
+  });
+  list.querySelectorAll('button[data-action="delete"]').forEach(b=>{
+    b.addEventListener('click', async ()=>{
+      if(!confirm('Delete this employee? Past attendance records will keep their name but they will disappear from the roster.')) return;
+      roster = roster.filter(e=>e.id!==b.dataset.id);
+      await saveJSON('roster', true, roster);
+      renderRoster(); renderPunch();
+    });
+  });
+}
+
+// ---- Holidays ----
+function formatHolidayDate(dateStr){
+  const d = new Date(dateStr+'T00:00:00');
+  return d.toLocaleDateString(undefined,{month:'short', day:'numeric', year:'numeric'});
+}
+
+document.getElementById('add-holiday-btn').addEventListener('click', addHoliday);
+async function addHoliday(){
+  const dateInput = document.getElementById('holiday-date');
+  const reasonInput = document.getElementById('holiday-reason');
+  const date = dateInput.value;
+  const reason = reasonInput.value.trim() || 'Holiday';
+  if(!date) return;
+  holidays = holidays.filter(h=>h.date!==date);
+  holidays.push({date, reason});
+  holidays.sort((a,b)=>a.date.localeCompare(b.date));
+  dateInput.value=''; reasonInput.value='';
+  await saveJSON('holidays', true, holidays);
+  renderHolidays();
+  renderShopHours();
+}
+
+function renderHolidays(){
+  const list = document.getElementById('holiday-list');
+  if(holidays.length===0){
+    list.innerHTML = '<div style="font-size:12px;color:var(--ink-soft);">No holidays added yet.</div>';
+    return;
+  }
+  const todayStr = dateKey(new Date());
+  list.innerHTML = holidays.map(h=>`
+    <div class="holiday-item" style="${h.date < todayStr ? 'opacity:0.55;' : ''}">
+      <div><span class="holiday-date">${formatHolidayDate(h.date)}</span>${escapeHtml(h.reason)}</div>
+      <button data-date="${h.date}">Remove</button>
+    </div>
+  `).join('');
+  list.querySelectorAll('button[data-date]').forEach(b=>{
+    b.addEventListener('click', async ()=>{
+      holidays = holidays.filter(h=>h.date!==b.dataset.date);
+      await saveJSON('holidays', true, holidays);
+      renderHolidays();
+      renderShopHours();
+    });
+  });
+}
+
+// settings
+function bindSetting(id, key, parse){
+  document.getElementById(id).addEventListener('change', async (e)=>{
+    settings[key] = parse ? parse(e.target.value) : e.target.value;
+    await saveJSON('settings', true, settings);
+    document.getElementById('brand-sub').textContent = settings.shopName;
+    renderShopHours();
+    renderReports();
+  });
+}
+bindSetting('set-shopname','shopName');
+bindSetting('set-shiftstart','shiftStart');
+bindSetting('set-closetime','closeTime');
+bindSetting('set-grace','grace', v=>parseInt(v,10)||0);
+
+document.getElementById('set-peak').addEventListener('change', async (e)=>{
+  settings.peakSeason = e.target.checked;
+  await saveJSON('settings', true, settings);
+  renderShopHours();
+});
+
+// ---- Reports view ----
+document.getElementById('range-row').addEventListener('click', e=>{
+  const btn = e.target.closest('.range-btn');
+  if(!btn) return;
+  document.querySelectorAll('.range-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderReports(btn.dataset.range);
+});
+
+function getRangeDates(range){
+  const today = new Date();
+  const dates = [];
+  if(range==='today'){
+    dates.push(new Date(today));
+  } else if(range==='month'){
+    const first = new Date(today.getFullYear(), today.getMonth(), 1);
+    for(let d=new Date(first); d<=today; d.setDate(d.getDate()+1)){
+      dates.push(new Date(d));
+    }
+  } else {
+    const n = parseInt(range,10) || 7;
+    for(let i=n-1;i>=0;i--){
+      const d = new Date(today);
+      d.setDate(d.getDate()-i);
+      dates.push(d);
+    }
+  }
+  return dates.map(dateKey);
+}
+
+async function renderReports(range){
+  range = range || document.querySelector('.range-btn.active')?.dataset.range || '7';
+  const container = document.getElementById('report-container');
+  container.className = 'loading';
+  container.textContent = 'Crunching the numbers…';
+
+  const keys = getRangeDates(range);
+  const records = await Promise.all(keys.map(k => loadJSON('day:'+k, true, {})));
+
+  const [shiftH, shiftM] = settings.shiftStart.split(':').map(Number);
+  const graceMs = (settings.grace||0)*60000;
+
+  const stats = {}; // empId -> {ms, days, late}
+  const holidaySet = new Set(holidays.map(h=>h.date));
+  records.forEach((rec, idx)=>{
+    const dayDate = new Date(keys[idx]+'T00:00:00');
+    const isHoliday = holidaySet.has(keys[idx]);
+    Object.keys(rec).forEach(empId=>{
+      const sessions = rec[empId];
+      if(!sessions || sessions.length===0) return;
+      if(!stats[empId]) stats[empId] = {ms:0, days:0, late:0};
+      let dayMs = 0;
+      sessions.forEach(s=>{ if(s.out) dayMs += (s.out - s.in); });
+      stats[empId].ms += dayMs;
+      stats[empId].days += 1;
+
+      if(!isHoliday){
+        const shiftStartTs = new Date(dayDate).setHours(shiftH, shiftM, 0, 0);
+        const firstIn = Math.min(...sessions.map(s=>s.in));
+        if(firstIn > shiftStartTs + graceMs) stats[empId].late += 1;
+      }
+    });
+  });
+
+  const empIds = Object.keys(stats);
+  if(empIds.length===0){
+    container.className = 'empty-state';
+    container.innerHTML = 'No attendance recorded in this range yet.';
+    lastReportRows = [];
+    lastRangeLabel = document.querySelector('.range-btn.active')?.textContent || 'Report';
+    return;
+  }
+
+  const rows = empIds.map(id=>{
+    const name = (roster.find(e=>e.id===id) || {name:'(removed employee)'}).name;
+    return {name, ...stats[id]};
+  }).sort((a,b)=>a.name.localeCompare(b.name));
+
+  lastReportRows = rows;
+  lastRangeLabel = document.querySelector('.range-btn.active')?.textContent || 'Report';
+
+  container.className = '';
+  const holidaysInRange = holidays.filter(h=>keys.includes(h.date));
+  const holidayNote = holidaysInRange.length
+    ? `<div style="margin-top:14px;font-size:12px;color:var(--ink-soft);">Holidays in this range: ${holidaysInRange.map(h=>`${formatHolidayDate(h.date)} (${escapeHtml(h.reason)})`).join(', ')}</div>`
+    : '';
+  container.innerHTML = `
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>Employee</th>
+          <th class="num">Days</th>
+          <th class="num">Hours</th>
+          <th class="num">Late</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map(r=>`
+          <tr>
+            <td>${escapeHtml(r.name)}</td>
+            <td class="num">${r.days}</td>
+            <td class="num">${fmtDur(r.ms)}</td>
+            <td class="num ${r.late>0?'late-tag':''}">${r.late}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+    ${holidayNote}
+  `;
+}
+
+init();
+
+// ---- Exports ----
+document.getElementById('export-excel-btn').addEventListener('click', ()=>{
+  if(!lastReportRows.length){ alert('No attendance data to export in this range.'); return; }
+  if(typeof XLSX === 'undefined'){ alert('Excel export is still loading — please try again in a moment.'); return; }
+  const data = lastReportRows.map(r=>({
+    Employee: r.name,
+    'Days Present': r.days,
+    'Hours Worked': fmtDur(r.ms),
+    'Late Days': r.late
+  }));
+  const ws = XLSX.utils.json_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
+  const filename = `${settings.shopName.replace(/[^a-z0-9]+/gi,'-')}-attendance-${dateKey(new Date())}.xlsx`;
+  XLSX.writeFile(wb, filename);
+});
+
+document.getElementById('export-pdf-btn').addEventListener('click', ()=>{
+  if(!lastReportRows.length){ alert('No attendance data to export in this range.'); return; }
+  const header = document.getElementById('print-header');
+  header.innerHTML = `${escapeHtml(settings.shopName)}<div class="sub">Attendance report · ${escapeHtml(lastRangeLabel)} · Generated ${new Date().toLocaleString()}</div>`;
+  window.print();
+});
+</script>
+</body>
+</html>
